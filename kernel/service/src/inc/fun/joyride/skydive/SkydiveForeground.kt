@@ -30,7 +30,7 @@ class SkydiveForeground : android.app.Service() {
         JSONObject(assets.open("skydive/timing.json").bufferedReader().use { it.readText() })
     }
     private val transport get() = timing.getJSONObject("transport")
-    private val handshake get() = transport.getInt("skydiveHandshakeMs")
+    val handshake get() = transport.getInt("skydiveHandshakeMs")
     private val deadline = Runnable { end("Connection timed out") }
     private val start = SystemClock.elapsedRealtime()
     private lateinit var ax: SkydiveWindows
