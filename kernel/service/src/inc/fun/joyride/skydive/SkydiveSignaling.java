@@ -42,11 +42,13 @@ final class SkydiveSignaling implements AutoCloseable {
             if (code != 400) return "";
             if (detail == null) return "empty";
             try (detail) {
-                byte[] bytes = detail.readNBytes(8192);
-                String message = new String(bytes, StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
-                if (message.isBlank()) return "empty";
+                byte[] bytes = readLimited(detail, 8192);
+                String message = new String(bytes, StandardCharsets.UTF_8)
+                        .toLowerCase(java.util.Locale.ROOT);
+                if (isBlank(message)) return "empty";
                 if (message.contains("<html")) return "html";
-                if (message.contains("platform") || message.contains("macos") || message.contains("android")) return "platform";
+                if (message.contains("platform") || message.contains("macos") ||
+                        message.contains("android")) return "platform";
                 String words = message.replace('_', ' ').replace('-', ' ');
                 if (words.contains("entitlement") || words.contains("access denied")
                         || words.contains("no access") || words.contains("not have access")
@@ -55,17 +57,20 @@ final class SkydiveSignaling implements AutoCloseable {
                         || words.contains("not entitled") || words.contains("permission denied")
                         || words.contains("skydive not enabled") || words.contains("skydive is not enabled"))
                     return "entitlement";
-                if (message.contains("permission") || message.contains("access") || message.contains("unauthorized")
+                if (message.contains("permission") || message.contains("access")
+                        || message.contains("unauthorized")
                         || message.contains("not allowed") || message.contains("unsupported client")
                         || message.contains("entitlement") || message.contains("forbidden")
                         || message.contains("not enabled") || message.contains("authorization")) return "access";
                 if (message.contains("sdp") || message.contains("webrtc")) return "transport";
-                for (String field : java.util.List.of("keyboard", "command_extensions", "timing", "reasoning_effort",
-                        "drawing", "previews", "model", "audio", "video", "transport", "computer", "input", "session"))
+                for (String field : java.util.Arrays.asList("keyboard",
+                        "command_extensions", "timing", "reasoning_effort",
+                        "drawing", "previews", "model", "audio", "video",
+                        "transport", "computer", "input", "session"))
                     if (message.contains(field)) return field;
                 if (message.contains("missing") || message.contains("required") || message.contains("validation"))
                     return "schema";
-                return message.stripLeading().startsWith("{") ? "json" : "other";
+                return stripLeading(message).startsWith("{") ? "json" : "other";
             } catch (IOException ignored) { return "unreadable"; }
         }
     }
@@ -77,7 +82,8 @@ final class SkydiveSignaling implements AutoCloseable {
     private volatile boolean closed;
     private volatile HttpsURLConnection pending;
 
-    SkydiveSignaling(Login login, LongSupplier clock, int budget, java.util.concurrent.Executor cleanup) {
+    SkydiveSignaling(Login login, LongSupplier clock, int budget,
+            java.util.concurrent.Executor cleanup) {
         this.cleanup = cleanup;
         this.login = login;
         this.clock = clock;
@@ -108,14 +114,16 @@ final class SkydiveSignaling implements AutoCloseable {
             .put("drawing", new JSONObject().put("supported", drawing))
             .put("previews", new JSONArray());
         return new JSONObject()
-            .put("session", new JSONObject().put("type", "skydive").put("computer", computer).put("input", new JSONArray()))
+            .put("session", new JSONObject().put("type", "skydive").put("computer", computer)
+                .put("input", new JSONArray()))
             .put("transport", new JSONObject().put("type", "webrtc").put("dcid", 0).put("sdp", sdp));
     }
 
     static Answer parse(JSONObject body) throws Exception {
         JSONObject session = body.getJSONObject("session"), transport = body.getJSONObject("transport");
-        if (!"webrtc".equals(transport.opt("type")) || (transport.has("dcid") && !Integer.valueOf(0).equals(transport.opt("dcid")))
-                || !(session.opt("id") instanceof String id) || id.isBlank() || id.length() > 256
+        if (!"webrtc".equals(transport.opt("type"))
+                || (transport.has("dcid") && !Integer.valueOf(0).equals(transport.opt("dcid")))
+                || !(session.opt("id") instanceof String id) || isBlank(id) || id.length() > 256
                 || !(transport.opt("sdp") instanceof String sdp) || !sdp.startsWith("v=0"))
             throw new IOException("Invalid Skydive answer");
         // The service's session identifier is needed only by the peer.
@@ -130,10 +138,12 @@ final class SkydiveSignaling implements AutoCloseable {
 
     public Answer answer(String sdp, boolean ink) throws Exception {
         long deadline = clock.getAsLong() + budget;
-        byte[] body = offer(sdp, PROTOTYPE_PLATFORM, ink).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] body = offer(sdp, PROTOTYPE_PLATFORM, ink).toString()
+                .getBytes(StandardCharsets.UTF_8);
         String credential = login.current(remaining(deadline));
-        if (credential.isBlank()) throw new IOException("Sign-in required");
-        HttpsURLConnection request = (HttpsURLConnection) new URL("https://chatgpt.com/realtime/sd").openConnection();
+        if (isBlank(credential)) throw new IOException("Sign-in required");
+        HttpsURLConnection request = (HttpsURLConnection) new URL("https://chatgpt.com/realtime/sd")
+                .openConnection();
         pending = request;
         try {
             request.setInstanceFollowRedirects(false);
@@ -183,5 +193,30 @@ final class SkydiveSignaling implements AutoCloseable {
                 // The exchange is bounded and always disconnects in finally.
             }
         }
+    }
+
+    private static boolean isBlank(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (!Character.isWhitespace(value.charAt(i))) return false;
+        }
+        return true;
+    }
+
+    private static String stripLeading(String value) {
+        int i = 0;
+        while (i < value.length() && Character.isWhitespace(value.charAt(i))) i++;
+        return value.substring(i);
+    }
+
+    private static byte[] readLimited(InputStream input, int limit) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        while (out.size() < limit) {
+            int remaining = limit - out.size();
+            int read = input.read(buffer, 0, Math.min(buffer.length, remaining));
+            if (read < 0) break;
+            out.write(buffer, 0, read);
+        }
+        return out.toByteArray();
     }
 }
