@@ -9,7 +9,8 @@ import org.json.JSONObject
 
 /** Commit one edit to the focused editor. Never use the clipboard or retry an uncertain edit. */
 internal object SkydiveEditor {
-    fun sensitive(type: Int) = when (type and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)) {
+    fun sensitive(type: Int) = when (type and
+        (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)) {
         0x81, 0x91, 0xe1, 0x12 -> true // password, visible password, web password, numeric password
         else -> false
     }
@@ -36,10 +37,11 @@ internal object SkydiveEditor {
         // There is no node to verify a selection or infer the destination of a tap.
         if (target.input != null) {
             if (params.optBoolean("require_selection")) return false
-            val ime = ax.inputMethod ?: return false
+            val ime = ax.safeInputMethod() ?: return false
             val connection = ime.currentInputConnection ?: return false
-            if (text != null) connection.commitText(text, 1, null)
-            else {
+            if (text != null) {
+                connection.commitText(text, 1, null)
+            } else {
                 val info = ime.currentInputEditorInfo ?: return false
                 val action = navigation(params.getString("key"), info.imeOptions) ?: return false
                 connection.performEditorAction(action)
@@ -49,10 +51,12 @@ internal object SkydiveEditor {
         val node = ax.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!node.refresh() || node.windowId != target.id || !node.isEnabled || !node.isFocused ||
             !node.isEditable || node.isPassword || sensitive(node.inputType)) return false
-        val ime = ax.inputMethod
+        val ime = ax.safeInputMethod()
         val info = ime?.currentInputEditorInfo
-        if (info != null && (info.packageName != node.packageName?.toString() || sensitive(info.inputType))) return false
-        val connection = if (info != null && ime.currentInputStarted) ime.currentInputConnection else null
+        if (info != null && (info.packageName != node.packageName?.toString() ||
+                sensitive(info.inputType))) return false
+        val connection = if (ime != null && info != null && ime.currentInputStarted)
+            ime.currentInputConnection else null
         val existing = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
         val start = minOf(node.textSelectionStart, node.textSelectionEnd)
         val end = maxOf(node.textSelectionStart, node.textSelectionEnd)
@@ -73,16 +77,21 @@ internal object SkydiveEditor {
             val ok = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, result)
             })
-            if (ok && end < existing.length) node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + text.length)
-                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + text.length)
-            })
+            if (ok && end < existing.length) {
+                node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + text.length)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + text.length)
+                })
+            }
             return ok
         }
         val chord = params.getString("key")
         if (chord == "ctrl+a") {
             if (existing.isEmpty()) return false
-            if (connection != null) { connection.performContextMenuAction(android.R.id.selectAll); return true }
+            if (connection != null) {
+                connection.performContextMenuAction(android.R.id.selectAll)
+                return true
+            }
             return node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, existing.length)
