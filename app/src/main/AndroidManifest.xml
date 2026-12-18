@@ -19,6 +19,10 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity
+        android:name=".CrashActivity"
+        android:exported="false"
+        android:process=":crash" />
         <activity-alias android:name="${applicationId}.WidgetStart"
             android:targetActivity=".MainActivity" android:exported="false"/>
         <receiver android:name=".StartWidget" android:exported="false" android:label="@string/widget_name">
